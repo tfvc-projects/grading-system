@@ -1,8 +1,10 @@
+import ButtonComponent from '@/components/button-component';
 import AppLayout from '@/layouts/app-layout';
 import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
 import type { AxiosError } from 'axios';
+import { Ban, CheckCircle, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -91,29 +93,25 @@ export default function PermissionMaintenance() {
         }
     };
 
-    const handleDeactivate = async (permission: Permission) => {
-        if (!window.confirm(`Deactivate "${permission.name}"?`)) {
-            return;
-        }
+    const handleToggleStatus = async (permission: Permission) => {
+        const newStatus = !permission.is_active;
+        const action = newStatus ? 'Activate' : 'Deactivate';
+
+        if (!window.confirm(`${action} "${permission.name}"?`)) return;
 
         try {
             setErrorMessage('');
             setSuccessMessage('');
 
-            await api.put(`/permissions/${permission.id}`, {
-                name: permission.name,
-                slug: permission.slug,
-                module: permission.module,
-                description: permission.description,
-                is_active: false,
+            await api.patch(`/permissions/${permission.id}`, {
+                is_active: newStatus,
             });
 
-            setSuccessMessage('Permission deactivated successfully.');
-
+            setSuccessMessage(`Permission ${action.toLowerCase()}d successfully.`);
             await fetchPermissions();
         } catch (error) {
             console.error(error);
-            setErrorMessage('Unable to deactivate permission.');
+            setErrorMessage(`Unable to ${action.toLowerCase()} permission.`);
         }
     };
 
@@ -129,13 +127,7 @@ export default function PermissionMaintenance() {
                         <p className="text-muted-foreground mt-1 text-sm">Automatically discover permissions from API controllers.</p>
                     </div>
 
-                    <button
-                        onClick={handleSync}
-                        disabled={syncing}
-                        className="bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50"
-                    >
-                        {syncing ? 'Synchronizing...' : 'Sync Controllers'}
-                    </button>
+                    <ButtonComponent text="Sync Controllers" icon={RefreshCw} loading={syncing} loadingText="Synchronizing..." onClick={handleSync} />
                 </div>
 
                 {successMessage && <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">{successMessage}</div>}
@@ -228,12 +220,17 @@ export default function PermissionMaintenance() {
                                             </span>
                                         </td>
 
-                                        <td className="p-4 text-right">
-                                            {permission.is_active && (
-                                                <button onClick={() => handleDeactivate(permission)} className="text-red-600">
-                                                    Deactivate
-                                                </button>
-                                            )}
+                                        <td className="p-4">
+                                            <div className="flex justify-end pr-2">
+                                                <ButtonComponent
+                                                    text={permission.is_active ? 'Deactivate' : 'Activate'}
+                                                    icon={permission.is_active ? Ban : CheckCircle}
+                                                    buttonType="text"
+                                                    customClass={`min-w-24 justify-center ${permission.is_active ? 'text-red-600 hover:text-red-700' : 'text-green-600 hover:text-green-700'}`}
+                                                    className={`justify-center ${permission.is_active ? 'text-red-600' : 'text-green-600'}`}
+                                                    onClick={() => handleToggleStatus(permission)}
+                                                />
+                                            </div>
                                         </td>
                                     </tr>
                                 ))

@@ -76,13 +76,14 @@ class RoleController extends Controller
 
         $validated = $request->validate([
             'name' => [
+                'sometimes',
                 'required',
                 'string',
                 'max:255',
                 Rule::unique('roles', 'name')->ignore($role->id),
                 Rule::notIn(['super_admin']),
             ],
-            'description' => ['nullable', 'string'],
+            'description' => ['sometimes', 'nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 

@@ -57,12 +57,15 @@ class PermissionController extends Controller
     {
         $validated = $request->validate([
             'name' => [
+                'sometimes',
                 'required',
                 'string',
                 'max:255',
                 Rule::unique('permissions', 'name')->ignore($permission->id),
             ],
-            'description' => ['nullable', 'string'],
+            'slug' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('permissions', 'slug')->ignore($permission->id)],
+            'module' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 

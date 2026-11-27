@@ -1,7 +1,10 @@
+import ButtonComponent from '@/components/button-component';
+import TableComponent, { type TableColumn } from '@/components/table-component';
 import AppLayout from '@/layouts/app-layout';
 import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
+import { Ban, CheckCircle, KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserCog, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 interface Role {
@@ -88,6 +91,114 @@ export default function UsersIndex() {
     const startIndex = (currentPage - 1) * usersPerPage;
 
     const paginatedUsers = sortedUsers.slice(startIndex, startIndex + usersPerPage);
+
+    const columns: TableColumn<User>[] = [
+        {
+            key: 'actions',
+            label: 'Actions',
+            headerClassName: 'w-[1%] whitespace-nowrap text-center px-2',
+            className: 'w-[1%] whitespace-nowrap text-center px-2',
+            render: (user) => {
+                const isSuperAdmin = user.roles.some((role) => role.name === 'super_admin');
+
+                const actions = [
+                    {
+                        label: 'Edit',
+                        icon: Pencil,
+                        color: 'text-blue-600 hover:bg-blue-50',
+                        onClick: () => openEditModal(user),
+                    },
+                    {
+                        label: 'Assign Roles',
+                        icon: UserCog,
+                        color: 'text-purple-600 hover:bg-purple-50',
+                        onClick: () => openAssignRolesModal(user),
+                    },
+                    {
+                        label: 'Reset Password',
+                        icon: KeyRound,
+                        color: 'text-teal-600 hover:bg-teal-50',
+                        onClick: () => handleResetPassword(user),
+                    },
+                    {
+                        label: 'Delete',
+                        icon: Trash2,
+                        color: 'text-red-500 hover:bg-red-50',
+                        onClick: () => handleDeleteUser(user),
+                    },
+                    {
+                        label: user.is_active ? 'Deactivate' : 'Activate',
+                        icon: user.is_active ? Ban : CheckCircle,
+                        color: user.is_active ? 'text-red-600 hover:bg-red-50' : 'text-green-600 hover:bg-green-50',
+                        onClick: () => handleUpdateStatus(user),
+                    },
+                ];
+
+                return (
+                    <div className="flex items-center justify-center gap-1">
+                        {isSuperAdmin ? (
+                            <span className="group relative">
+                                <ShieldCheck className="text-muted-foreground hover:bg-muted hover:text-foreground size-7 cursor-pointer rounded-md p-0.5 transition-colors" />
+
+                                <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+                                    Protected Account
+                                    {/* Comic bubble arrow */}
+                                    <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                                </span>
+                            </span>
+                        ) : (
+                            actions.map((action) => (
+                                <span key={action.label} className="group relative">
+                                    <ButtonComponent
+                                        icon={action.icon}
+                                        buttonType="text"
+                                        customClass={`size-8 rounded-md p-0 ${action.color}`}
+                                        aria-label={action.label}
+                                        onClick={action.onClick}
+                                    />
+
+                                    <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition-all duration-200 group-hover:opacity-100">
+                                        {action.label}
+
+                                        {/* Comic bubble arrow */}
+                                        <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                                    </span>
+                                </span>
+                            ))
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            key: 'name',
+            label: 'Name',
+            render: (user) => user.name,
+        },
+        {
+            key: 'email',
+            label: 'Email',
+            render: (user) => user.email,
+        },
+        {
+            key: 'roles',
+            label: 'Roles',
+            render: (user) => (user.roles.length > 0 ? user.roles.map((role) => role.name).join(', ') : 'No role assigned'),
+        },
+        {
+            key: 'status',
+            label: 'Status',
+            render: (user) => (
+                <span
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                        user.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                    }`}
+                >
+                    {user.is_active ? 'Active' : 'Inactive'}
+                </span>
+            ),
+        },
+    ];
 
     // Fetch Users
     const fetchUsers = async () => {
@@ -317,8 +428,8 @@ export default function UsersIndex() {
                 </div>
 
                 {/* Users Table */}
-                <div className="rounded-xl border">
-                    <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+                <div className="space-y-0">
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 mb-2">
                         <div>
                             <h2 className="font-semibold">Users List</h2>
                             <p className="text-muted-foreground text-sm">{filteredUsers.length} user(s) found</p>
@@ -381,133 +492,28 @@ export default function UsersIndex() {
                                 className="bg-background w-full max-w-xs rounded-md border px-3 py-2 text-sm"
                             />
 
-                            <button
-                                type="button"
-                                onClick={openCreateModal}
-                                className="bg-primary text-primary-foreground rounded-md px-4 py-2 text-sm"
-                            >
-                                + Add User
-                            </button>
+                            <ButtonComponent text="Add User" icon={Plus} buttonType="primary" onClick={openCreateModal} />
                         </div>
                     </div>
                     {loading ? (
                         <p className="text-muted-foreground p-4 text-sm">Loading users...</p>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead className="bg-muted/50 border-y">
-                                    <tr>
-                                        <th className="p-3 text-left">Name</th>
-                                        <th className="p-3 text-left">Email</th>
-                                        <th className="p-3 text-left">Roles</th>
-                                        <th className="p-3 text-left">Status</th>
-                                        <th className="p-3 text-left">Actions</th>
-                                    </tr>
-                                </thead>
-
-                                <tbody>
-                                    {paginatedUsers.map((user) => (
-                                        <tr key={user.id} className="border-b">
-                                            <td className="p-3">{user.name}</td>
-                                            <td className="p-3">{user.email}</td>
-                                            <td className="p-3">
-                                                {user.roles.length > 0 ? user.roles.map((role) => role.name).join(', ') : 'No role assigned'}
-                                            </td>
-                                            <td className="p-3">
-                                                <span
-                                                    className={`rounded-full px-3 py-1 text-xs font-medium ${
-                                                        user.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                                                    }`}
-                                                >
-                                                    {user.is_active ? 'Active' : 'Inactive'}
-                                                </span>
-                                            </td>
-                                            <td className="w-1 p-3 whitespace-nowrap">
-                                                <div className="flex w-max items-center gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openEditModal(user)}
-                                                        className="hover:bg-muted rounded-md border px-3 py-1 text-sm"
-                                                    >
-                                                        Edit
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openAssignRolesModal(user)}
-                                                        className="hover:bg-muted rounded-md border px-3 py-1 text-sm"
-                                                    >
-                                                        Assign Roles
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDeleteUser(user)}
-                                                        className="border-destructive text-destructive hover:bg-destructive rounded-md border px-3 py-1 text-sm hover:text-white"
-                                                    >
-                                                        Delete
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleResetPassword(user)}
-                                                        className="rounded-md border px-3 py-1 text-sm hover:bg-gray-100"
-                                                    >
-                                                        Reset Password
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleUpdateStatus(user)}
-                                                        className="hover:bg-muted rounded-md border px-3 py-1 text-sm"
-                                                    >
-                                                        {user.is_active ? 'Deactivate' : 'Activate'}
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
-
-                                    {filteredUsers.length === 0 && (
-                                        <tr>
-                                            <td colSpan={5} className="text-muted-foreground p-4 text-center">
-                                                No users found.
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                            {/* Pagination */}
-                            <div className="flex items-center justify-between border-t p-4">
-                                <p className="text-muted-foreground text-sm">
-                                    Showing {filteredUsers.length === 0 ? 0 : startIndex + 1} to{' '}
-                                    {Math.min(startIndex + usersPerPage, filteredUsers.length)} of {filteredUsers.length} users
-                                </p>
-
-                                <div className="flex gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setCurrentPage((page) => page - 1)}
-                                        disabled={currentPage === 1}
-                                        className="hover:bg-muted rounded-md border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                                    >
-                                        Previous
-                                    </button>
-
-                                    <span className="px-3 py-1.5 text-sm">
-                                        Page {currentPage} of {Math.max(totalPages, 1)}
-                                    </span>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => setCurrentPage((page) => page + 1)}
-                                        disabled={currentPage >= totalPages}
-                                        className="hover:bg-muted rounded-md border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                                    >
-                                        Next
-                                    </button>
-                                </div>
-                            </div>
+                            <TableComponent
+                                columns={columns}
+                                data={paginatedUsers}
+                                getRowKey={(user) => user.id}
+                                loading={loading}
+                                emptyMessage="No users found."
+                                pagination={{
+                                    enabled: true,
+                                    currentPage,
+                                    totalPages,
+                                    totalRecords: filteredUsers.length,
+                                    pageSize: usersPerPage,
+                                    onPageChange: setCurrentPage,
+                                }}
+                            />
                         </div>
                     )}
                 </div>
@@ -520,14 +526,13 @@ export default function UsersIndex() {
                         <div className="mb-5 flex items-center justify-between">
                             <h2 className="text-xl font-semibold">{editingUser ? 'Edit User' : 'Add New User'}</h2>
 
-                            <button
-                                type="button"
+                            <ButtonComponent
+                                icon={X}
+                                buttonType="ghost"
+                                customClass="size-8 border-0 bg-transparent p-0 shadow-none hover:border-0 hover:bg-transparent hover:text-red-500"
+                                disabled={saving || updating}
                                 onClick={closeCreateModal}
-                                disabled={saving}
-                                className="text-muted-foreground hover:text-foreground text-xl"
-                            >
-                                &times;
-                            </button>
+                            />
                         </div>
 
                         <form onSubmit={editingUser ? handleUpdateUser : handleCreateUser} className="space-y-4">
@@ -568,22 +573,15 @@ export default function UsersIndex() {
 
                             {/* Buttons */}
                             <div className="flex justify-end gap-2 pt-3">
-                                <button
-                                    type="button"
-                                    onClick={closeCreateModal}
-                                    disabled={saving || updating}
-                                    className="hover:bg-muted rounded-md border px-4 py-2 text-sm"
-                                >
-                                    Cancel
-                                </button>
+                                <ButtonComponent text="Cancel" buttonType="danger" disabled={saving || updating} onClick={closeCreateModal} />
 
-                                <button
+                                <ButtonComponent
+                                    text="Save"
+                                    buttonType="success"
+                                    loading={saving || updating}
+                                    loadingText="Saving..."
                                     type="submit"
-                                    disabled={saving || updating}
-                                    className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-4 py-2 text-sm disabled:opacity-50"
-                                >
-                                    {saving || updating ? 'Saving...' : editingUser ? 'Update User' : 'Save User'}
-                                </button>
+                                />
                             </div>
                         </form>
                     </div>
@@ -597,54 +595,40 @@ export default function UsersIndex() {
                         <div className="mb-5 flex items-center justify-between">
                             <div>
                                 <h2 className="text-xl font-semibold">Assign Roles</h2>
-                                <p className="text-muted-foreground text-sm">{assigningUser.name}</p>
                             </div>
 
-                            <button
-                                type="button"
-                                onClick={closeAssignRolesModal}
+                            <ButtonComponent
+                                icon={X}
+                                buttonType="ghost"
+                                customClass="size-8 border-0 bg-transparent p-0 shadow-none hover:border-0 hover:bg-transparent hover:text-red-500"
                                 disabled={assigning}
-                                className="text-muted-foreground hover:text-foreground text-xl"
-                            >
-                                &times;
-                            </button>
+                                onClick={closeAssignRolesModal}
+                            />
                         </div>
 
                         {error && <div className="bg-destructive/10 text-destructive mb-4 rounded-md p-3 text-sm">{error}</div>}
 
                         <form onSubmit={handleAssignRoles} className="space-y-4">
                             <div className="space-y-3">
-                                {availableRoles.map((role) => (
-                                    <label key={role.id} className="flex items-center gap-3 rounded-md border p-3">
-                                        <input
-                                            type="checkbox"
-                                            checked={selectedRoleIds.includes(role.id)}
-                                            onChange={(e) => handleRoleChange(role.id, e.target.checked)}
-                                            disabled={role.name === 'super_admin'}
-                                        />
+                                {availableRoles
+                                    .filter((role) => role.name !== 'super_admin')
+                                    .map((role) => (
+                                        <label key={role.id} className="flex items-center gap-3 rounded-md border p-3">
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedRoleIds.includes(role.id)}
+                                                onChange={(e) => handleRoleChange(role.id, e.target.checked)}
+                                            />
 
-                                        <span className="text-sm font-medium">{role.name}</span>
-                                    </label>
-                                ))}
+                                            <span className="text-sm font-medium">{role.name}</span>
+                                        </label>
+                                    ))}
                             </div>
 
                             <div className="flex justify-end gap-2 pt-3">
-                                <button
-                                    type="button"
-                                    onClick={closeAssignRolesModal}
-                                    disabled={assigning}
-                                    className="hover:bg-muted rounded-md border px-4 py-2 text-sm"
-                                >
-                                    Cancel
-                                </button>
+                                <ButtonComponent text="Cancel" buttonType="danger" disabled={assigning} onClick={closeAssignRolesModal} />
 
-                                <button
-                                    type="submit"
-                                    disabled={assigning}
-                                    className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-4 py-2 text-sm disabled:opacity-50"
-                                >
-                                    {assigning ? 'Saving...' : 'Save Roles'}
-                                </button>
+                                <ButtonComponent text="Save" buttonType="success" loading={assigning} loadingText="Saving..." type="submit" />
                             </div>
                         </form>
                     </div>

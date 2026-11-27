@@ -1,8 +1,10 @@
+import ButtonComponent from '@/components/button-component';
 import AppLayout from '@/layouts/app-layout';
 import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
 import type { AxiosError } from 'axios';
+import { Ban, CheckCircle, Pencil, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -157,17 +159,23 @@ export default function RoleMaintenance() {
         }
     };
 
-    const handleDeactivate = async (role: Role) => {
+    const handleToggleStatus = async (role: Role) => {
         if (role.name === 'super_admin') return;
 
-        if (!window.confirm(`Deactivate "${role.name}"?`)) return;
+        const newStatus = !role.is_active;
+        const action = newStatus ? 'Activate' : 'Deactivate';
+
+        if (!window.confirm(`${action} "${role.name}"?`)) return;
 
         try {
-            await api.delete(`/roles/${role.id}`);
+            await api.patch(`/roles/${role.id}`, {
+                is_active: newStatus,
+            });
+
             await fetchData();
         } catch (error) {
             console.error(error);
-            setErrorMessage('Unable to deactivate role.');
+            setErrorMessage(`Unable to ${action.toLowerCase()} role.`);
         }
     };
 
@@ -243,9 +251,7 @@ export default function RoleMaintenance() {
                         <p className="text-muted-foreground mt-1 text-sm">Manage system roles and their permissions.</p>
                     </div>
 
-                    <button onClick={openCreateModal} className="bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium">
-                        + Add Role
-                    </button>
+                    <ButtonComponent text="Add Role" icon={Plus} buttonType="primary" onClick={openCreateModal} />
                 </div>
 
                 {errorMessage && !showModal && <p className="text-sm text-red-600">{errorMessage}</p>}
@@ -290,22 +296,30 @@ export default function RoleMaintenance() {
                                                 {role.is_active ? 'Active' : 'Inactive'}
                                             </span>
                                         </td>
-                                        <td className="p-4 text-right">
-                                            {role.name !== 'super_admin' && (
-                                                <>
-                                                    <button onClick={() => openEditModal(role)} className="mr-3 text-blue-600">
-                                                        Edit
-                                                    </button>
+                                        <td className="p-2">
+                                            {role.name !== 'super_admin' ? (
+                                                <div className="flex items-center justify-end gap-2 whitespace-nowrap pr-2">
+                                                    <ButtonComponent
+                                                        text="Edit"
+                                                        icon={Pencil}
+                                                        buttonType="text"
+                                                        customClass="pr-2 justify-center text-blue-600 hover:text-blue-700"
+                                                        onClick={() => openEditModal(role)}
+                                                    />
 
-                                                    {role.is_active && (
-                                                        <button onClick={() => handleDeactivate(role)} className="text-red-600">
-                                                            Deactivate
-                                                        </button>
-                                                    )}
-                                                </>
+                                                    <ButtonComponent
+                                                        text={role.is_active ? 'Deactivate' : 'Activate'}
+                                                        icon={role.is_active ? Ban : CheckCircle}
+                                                        buttonType="text"
+                                                        customClass={`min-w-24 justify-center ${role.is_active ? 'text-red-600 hover:text-red-700' : 'text-green-600 hover:text-green-700'}`}
+                                                        onClick={() => handleToggleStatus(role)}
+                                                    />
+                                                </div>
+                                            ) : (
+                                                <div className="text-right">
+                                                    <span className="text-muted-foreground text-xs">Protected</span>
+                                                </div>
                                             )}
-
-                                            {role.name === 'super_admin' && <span className="text-muted-foreground text-xs">Protected</span>}
                                         </td>
                                     </tr>
                                 ))
@@ -406,26 +420,19 @@ export default function RoleMaintenance() {
                             {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
 
                             <div className="flex justify-end gap-2">
-                                <button
+                                <ButtonComponent
+                                    text="Cancel"
+                                    buttonType="danger"
+                                    disabled={saving}
                                     onClick={() => {
                                         setShowModal(false);
                                         setEditingId(null);
                                         setForm(initialForm);
                                     }}
-                                    disabled={saving}
-                                    className="rounded-lg border px-4 py-2"
-                                >
-                                    Cancel
-                                </button>
+                                />
 
                                 {!isSuperAdmin && (
-                                    <button
-                                        onClick={handleSave}
-                                        disabled={saving}
-                                        className="bg-primary text-primary-foreground rounded-lg px-4 py-2"
-                                    >
-                                        {saving ? 'Saving...' : 'Save'}
-                                    </button>
+                                    <ButtonComponent text="Save" buttonType="success" loading={saving} loadingText="Saving..." onClick={handleSave} />
                                 )}
                             </div>
                         </div>
