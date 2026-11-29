@@ -12,6 +12,19 @@ declare global {
 
 const appName = import.meta.env.VITE_APP_NAME || 'TFVC';
 
+// Prevent authenticated pages from reappearing through browser Back
+// window.addEventListener('pageshow', (event) => {
+//     if (event.persisted) {
+//         window.location.reload();
+//     }
+// });
+
+// Refresh page when browser Back or Forward is clicked
+window.addEventListener('popstate', () => {
+    document.documentElement.style.visibility = 'hidden';
+    window.location.reload();
+});
+
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,
     resolve: (name) => resolvePageComponent(`./pages/${name}.tsx`, import.meta.glob('./pages/**/*.tsx')),
