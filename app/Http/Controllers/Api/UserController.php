@@ -40,7 +40,7 @@ class UserController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'User created successfully. Default password: Tfvc@2026',
+            'message' => 'User created successfully',
             'data' => $user->load('roles'),
         ], 201);
     }

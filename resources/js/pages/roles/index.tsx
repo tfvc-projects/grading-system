@@ -1,9 +1,9 @@
 import ButtonComponent from '@/components/button-component';
+import ModalComponent from '@/components/modal-component';
 import AppLayout from '@/layouts/app-layout';
 import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
-import type { AxiosError } from 'axios';
 import { Ban, CheckCircle, Pencil, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -37,6 +37,8 @@ type RoleForm = {
     permission_ids: number[];
 };
 
+type FeedbackType = 'success' | 'error';
+
 const initialForm: RoleForm = {
     name: '',
     description: '',
@@ -52,10 +54,48 @@ export default function RoleMaintenance() {
     const [editingId, setEditingId] = useState<number | null>(null);
     const [form, setForm] = useState<RoleForm>(initialForm);
     const [saving, setSaving] = useState(false);
-    const [errorMessage, setErrorMessage] = useState('');
+    const [confirmModal, setConfirmModal] = useState<{
+        show: boolean;
+        role: Role | null;
+    }>({
+        show: false,
+        role: null,
+    });
 
     const editingRole = roles.find((role) => role.id === editingId);
     const isSuperAdmin = editingRole?.name === 'super_admin';
+
+    const showFeedback = (type: FeedbackType, message: string) => {
+        window.dispatchEvent(
+            new CustomEvent('app:feedback', {
+                detail: { type, message },
+            }),
+        );
+    };
+
+    const getErrorMessage = (error: unknown, fallback: string) => {
+        if (typeof error === 'object' && error !== null && 'response' in error) {
+            const response = error.response;
+
+            if (typeof response === 'object' && response !== null && 'data' in response) {
+                const data = response.data;
+
+                if (typeof data === 'object' && data !== null) {
+                    if ('errors' in data && typeof data.errors === 'object' && data.errors !== null) {
+                        const firstError = Object.values(data.errors).flat()[0];
+
+                        if (typeof firstError === 'string') return firstError;
+                    }
+
+                    if ('message' in data && typeof data.message === 'string') {
+                        return data.message;
+                    }
+                }
+            }
+        }
+
+        return fallback;
+    };
 
     const fetchData = async () => {
         try {
@@ -65,9 +105,8 @@ export default function RoleMaintenance() {
 
             setRoles(rolesResponse.data.data);
             setPermissions(permissionsResponse.data.data);
-        } catch (error) {
-            console.error(error);
-            setErrorMessage('Unable to load roles and permissions.');
+        } catch {
+            showFeedback('error', 'Unable to load roles and permissions.');
         } finally {
             setLoading(false);
         }
@@ -96,14 +135,11 @@ export default function RoleMaintenance() {
     const openCreateModal = () => {
         setEditingId(null);
         setForm(initialForm);
-        setErrorMessage('');
         setShowModal(true);
     };
 
     const openEditModal = (role: Role) => {
-        if (role.name === 'super_admin') {
-            return;
-        }
+        if (role.name === 'super_admin') return;
 
         setEditingId(role.id);
 
@@ -114,16 +150,14 @@ export default function RoleMaintenance() {
             permission_ids: normalizePermissions(role.permissions.map((permission) => permission.id)),
         });
 
-        setErrorMessage('');
         setShowModal(true);
     };
 
     const handleSave = async () => {
-        if (isSuperAdmin) return;
+        if (isSuperAdmin || saving) return;
 
         try {
             setSaving(true);
-            setErrorMessage('');
 
             const { permission_ids, ...roleData } = form;
 
@@ -145,37 +179,48 @@ export default function RoleMaintenance() {
             setEditingId(null);
 
             await fetchData();
-        } catch (error) {
-            const axiosError = error as AxiosError<{
-                message?: string;
-                errors?: Record<string, string[]>;
-            }>;
 
-            setErrorMessage(
-                Object.values(axiosError.response?.data?.errors ?? {}).flat()[0] ?? axiosError.response?.data?.message ?? 'Unable to save role.',
-            );
+            showFeedback('success', editingId ? 'Role updated successfully.' : 'Role created successfully.');
+        } catch (error) {
+            showFeedback('error', getErrorMessage(error, 'Unable to save role.'));
         } finally {
             setSaving(false);
         }
     };
 
-    const handleToggleStatus = async (role: Role) => {
-        if (role.name === 'super_admin') return;
+    const openStatusConfirmation = (role: Role) => {
+        setConfirmModal({
+            show: true,
+            role,
+        });
+    };
+
+    const handleCancelConfirmation = () => {
+        setConfirmModal({
+            show: false,
+            role: null,
+        });
+    };
+
+    const handleToggleStatus = async () => {
+        const role = confirmModal.role;
+
+        if (!role) return;
 
         const newStatus = !role.is_active;
-        const action = newStatus ? 'Activate' : 'Deactivate';
-
-        if (!window.confirm(`${action} "${role.name}"?`)) return;
 
         try {
             await api.patch(`/roles/${role.id}`, {
                 is_active: newStatus,
             });
 
+            setConfirmModal({ show: false, role: null });
+
             await fetchData();
+
+            showFeedback('success', `Role ${newStatus ? 'activated' : 'deactivated'} successfully.`);
         } catch (error) {
-            console.error(error);
-            setErrorMessage(`Unable to ${action.toLowerCase()} role.`);
+            showFeedback('error', getErrorMessage(error, 'Unable to update role status.'));
         }
     };
 
@@ -192,7 +237,6 @@ export default function RoleMaintenance() {
         setForm((current) => {
             const selected = current.permission_ids.includes(permissionId);
 
-            // If View is unchecked, remove all permissions in this module.
             if (selectedPermission.id === viewPermission.id) {
                 return {
                     ...current,
@@ -202,7 +246,6 @@ export default function RoleMaintenance() {
                 };
             }
 
-            // Other permissions require View.
             if (!current.permission_ids.includes(viewPermission.id)) {
                 return current;
             }
@@ -221,7 +264,6 @@ export default function RoleMaintenance() {
         if (!viewPermission) return;
 
         const moduleIds = modulePermissions.map((permission) => permission.id);
-
         const allSelected = moduleIds.every((id) => form.permission_ids.includes(id));
 
         setForm((current) => ({
@@ -240,6 +282,16 @@ export default function RoleMaintenance() {
             return groups;
         }, {});
 
+    const statusModal = {
+        show: confirmModal.show,
+        title: `${confirmModal.role?.is_active ? 'Deactivate' : 'Activate'} Role?`,
+        message: `Are you sure you want to ${confirmModal.role?.is_active ? 'deactivate' : 'activate'} "${confirmModal.role?.name}"?`,
+        confirmText: confirmModal.role?.is_active ? 'Deactivate' : 'Activate',
+        confirmType: (confirmModal.role?.is_active ? 'danger' : 'success') as 'danger' | 'success',
+        onConfirm: handleToggleStatus,
+        onCancel: handleCancelConfirmation,
+    };
+
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title="Role Maintenance" />
@@ -253,8 +305,6 @@ export default function RoleMaintenance() {
 
                     <ButtonComponent text="Add Role" icon={Plus} buttonType="primary" onClick={openCreateModal} />
                 </div>
-
-                {errorMessage && !showModal && <p className="text-sm text-red-600">{errorMessage}</p>}
 
                 <div className="overflow-x-auto rounded-xl border">
                     <table className="w-full text-left text-sm">
@@ -298,7 +348,7 @@ export default function RoleMaintenance() {
                                         </td>
                                         <td className="p-2">
                                             {role.name !== 'super_admin' ? (
-                                                <div className="flex items-center justify-end gap-2 whitespace-nowrap pr-2">
+                                                <div className="flex items-center justify-end gap-2 pr-2 whitespace-nowrap">
                                                     <ButtonComponent
                                                         text="Edit"
                                                         icon={Pencil}
@@ -311,8 +361,10 @@ export default function RoleMaintenance() {
                                                         text={role.is_active ? 'Deactivate' : 'Activate'}
                                                         icon={role.is_active ? Ban : CheckCircle}
                                                         buttonType="text"
-                                                        customClass={`min-w-24 justify-center ${role.is_active ? 'text-red-600 hover:text-red-700' : 'text-green-600 hover:text-green-700'}`}
-                                                        onClick={() => handleToggleStatus(role)}
+                                                        customClass={`min-w-24 justify-center ${
+                                                            role.is_active ? 'text-red-600 hover:text-red-700' : 'text-green-600 hover:text-green-700'
+                                                        }`}
+                                                        onClick={() => openStatusConfirmation(role)}
                                                     />
                                                 </div>
                                             ) : (
@@ -417,8 +469,6 @@ export default function RoleMaintenance() {
                                 </div>
                             </div>
 
-                            {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
-
                             <div className="flex justify-end gap-2">
                                 <ButtonComponent
                                     text="Cancel"
@@ -439,6 +489,8 @@ export default function RoleMaintenance() {
                     </div>
                 )}
             </div>
+
+            <ModalComponent {...statusModal} />
         </AppLayout>
     );
 }

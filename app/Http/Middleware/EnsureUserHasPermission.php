@@ -49,7 +49,9 @@ class EnsureUserHasPermission
                 ], 403);
             }
 
-            abort(403, 'You do not have permission to access this page.');
+            return redirect()
+                ->route('dashboard')
+                ->with('error', 'You do not have permission to access this page.');
         }
 
         return $next($request);
