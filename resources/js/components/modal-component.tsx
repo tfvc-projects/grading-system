@@ -40,7 +40,7 @@ export default function ModalComponent({
                 <p className="text-muted-foreground text-sm">{message}</p>
 
                 <div className="flex justify-end gap-2">
-                    <ButtonComponent text={cancelText} buttonType="outline" disabled={loading} onClick={onCancel} />
+                    <ButtonComponent text={cancelText} buttonType="danger" disabled={loading} onClick={onCancel} />
 
                     <ButtonComponent text={confirmText} buttonType={confirmType} loading={loading} loadingText="Please wait..." onClick={onConfirm} />
                 </div>
