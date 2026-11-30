@@ -1,18 +1,14 @@
 import ButtonComponent from '@/components/button-component';
 import ModalComponent from '@/components/modal-component';
+import TableComponent, { type TableColumn } from '@/components/table-component';
 import AppLayout from '@/layouts/app-layout';
 import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
-import { Ban, CheckCircle, Pencil, Plus } from 'lucide-react';
+import { Ban, CheckCircle, Pencil, Plus, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Role Maintenance',
-        href: '/roles',
-    },
-];
+const breadcrumbs: BreadcrumbItem[] = [{ title: 'Role Maintenance', href: '/roles' }];
 
 type Permission = {
     id: number;
@@ -54,6 +50,8 @@ export default function RoleMaintenance() {
     const [editingId, setEditingId] = useState<number | null>(null);
     const [form, setForm] = useState<RoleForm>(initialForm);
     const [saving, setSaving] = useState(false);
+    const [updatingStatus, setUpdatingStatus] = useState(false);
+
     const [confirmModal, setConfirmModal] = useState<{
         show: boolean;
         role: Role | null;
@@ -83,7 +81,6 @@ export default function RoleMaintenance() {
                 if (typeof data === 'object' && data !== null) {
                     if ('errors' in data && typeof data.errors === 'object' && data.errors !== null) {
                         const firstError = Object.values(data.errors).flat()[0];
-
                         if (typeof firstError === 'string') return firstError;
                     }
 
@@ -123,7 +120,6 @@ export default function RoleMaintenance() {
     const normalizePermissions = (permissionIds: number[]) => {
         return permissionIds.filter((id) => {
             const permission = permissions.find((item) => item.id === id);
-
             if (!permission) return false;
 
             const viewPermission = getViewPermission(permission.module);
@@ -153,6 +149,14 @@ export default function RoleMaintenance() {
         setShowModal(true);
     };
 
+    const closeFormModal = () => {
+        if (saving) return;
+
+        setShowModal(false);
+        setEditingId(null);
+        setForm(initialForm);
+    };
+
     const handleSave = async () => {
         if (isSuperAdmin || saving) return;
 
@@ -160,7 +164,6 @@ export default function RoleMaintenance() {
             setSaving(true);
 
             const { permission_ids, ...roleData } = form;
-
             let roleId = editingId;
 
             if (editingId) {
@@ -170,9 +173,7 @@ export default function RoleMaintenance() {
                 roleId = response.data.data.id;
             }
 
-            await api.put(`/roles/${roleId}/permissions`, {
-                permission_ids,
-            });
+            await api.put(`/roles/${roleId}/permissions`, { permission_ids });
 
             setShowModal(false);
             setForm(initialForm);
@@ -189,27 +190,25 @@ export default function RoleMaintenance() {
     };
 
     const openStatusConfirmation = (role: Role) => {
-        setConfirmModal({
-            show: true,
-            role,
-        });
+        if (role.name === 'super_admin') return;
+
+        setConfirmModal({ show: true, role });
     };
 
     const handleCancelConfirmation = () => {
-        setConfirmModal({
-            show: false,
-            role: null,
-        });
+        if (updatingStatus) return;
+        setConfirmModal({ show: false, role: null });
     };
 
     const handleToggleStatus = async () => {
         const role = confirmModal.role;
-
-        if (!role) return;
+        if (!role || role.name === 'super_admin') return;
 
         const newStatus = !role.is_active;
 
         try {
+            setUpdatingStatus(true);
+
             await api.patch(`/roles/${role.id}`, {
                 is_active: newStatus,
             });
@@ -221,17 +220,17 @@ export default function RoleMaintenance() {
             showFeedback('success', `Role ${newStatus ? 'activated' : 'deactivated'} successfully.`);
         } catch (error) {
             showFeedback('error', getErrorMessage(error, 'Unable to update role status.'));
+        } finally {
+            setUpdatingStatus(false);
         }
     };
 
     const togglePermission = (permissionId: number) => {
         const selectedPermission = permissions.find((permission) => permission.id === permissionId);
-
         if (!selectedPermission) return;
 
         const modulePermissions = getModulePermissions(selectedPermission.module);
         const viewPermission = getViewPermission(selectedPermission.module);
-
         if (!viewPermission) return;
 
         setForm((current) => {
@@ -246,9 +245,7 @@ export default function RoleMaintenance() {
                 };
             }
 
-            if (!current.permission_ids.includes(viewPermission.id)) {
-                return current;
-            }
+            if (!current.permission_ids.includes(viewPermission.id)) return current;
 
             return {
                 ...current,
@@ -260,7 +257,6 @@ export default function RoleMaintenance() {
     const toggleModulePermissions = (module: string) => {
         const modulePermissions = getModulePermissions(module);
         const viewPermission = getViewPermission(module);
-
         if (!viewPermission) return;
 
         const moduleIds = modulePermissions.map((permission) => permission.id);
@@ -282,12 +278,93 @@ export default function RoleMaintenance() {
             return groups;
         }, {});
 
+    const columns: TableColumn<Role>[] = [
+        {
+            key: 'actions',
+            label: 'Actions',
+            headerClassName: 'w-[140px] min-w-[140px] whitespace-nowrap text-center px-4',
+            className: 'w-[140px] min-w-[140px] whitespace-nowrap text-center px-4',
+            render: (role) =>
+                role.name === 'super_admin' ? (
+                    <div className="flex justify-center">
+                        <span className="group relative">
+                            <ShieldCheck className="text-muted-foreground size-7 cursor-pointer rounded-md p-0.5" />
+                            <span className="pointer-events-none absolute bottom-full left-1/2 z-[100] mb-2 min-w-max -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                                Protected Account
+                                <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                            </span>
+                        </span>
+                    </div>
+                ) : (
+                    <div className="flex items-center justify-center gap-3">
+                        <span className="group relative">
+                            <ButtonComponent
+                                icon={Pencil}
+                                buttonType="text"
+                                customClass="size-8 rounded-md p-0 text-blue-600 hover:bg-blue-50"
+                                aria-label="Edit"
+                                onClick={() => openEditModal(role)}
+                            />
+                            <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                                Edit
+                            </span>
+                        </span>
+
+                        <span className="group relative">
+                            <ButtonComponent
+                                icon={role.is_active ? Ban : CheckCircle}
+                                buttonType="text"
+                                customClass={`size-8 rounded-md p-0 ${
+                                    role.is_active ? 'text-red-600 hover:bg-red-50' : 'text-green-600 hover:bg-green-50'
+                                }`}
+                                aria-label={role.is_active ? 'Deactivate' : 'Activate'}
+                                onClick={() => openStatusConfirmation(role)}
+                            />
+                            <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                                {role.is_active ? 'Deactivate' : 'Activate'}
+                            </span>
+                        </span>
+                    </div>
+                ),
+        },
+        {
+            key: 'name',
+            label: 'Role',
+            render: (role) => <span className="font-medium">{role.name}</span>,
+        },
+        {
+            key: 'description',
+            label: 'Description',
+            render: (role) => role.description || '-',
+        },
+        {
+            key: 'permissions',
+            label: 'Permissions',
+            render: (role) =>
+                role.name === 'super_admin' ? permissions.filter((permission) => permission.is_active).length : role.permissions.length,
+        },
+        {
+            key: 'status',
+            label: 'Status',
+            render: (role) => (
+                <span
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                        role.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                    }`}
+                >
+                    {role.is_active ? 'Active' : 'Inactive'}
+                </span>
+            ),
+        },
+    ];
+
     const statusModal = {
         show: confirmModal.show,
         title: `${confirmModal.role?.is_active ? 'Deactivate' : 'Activate'} Role?`,
         message: `Are you sure you want to ${confirmModal.role?.is_active ? 'deactivate' : 'activate'} "${confirmModal.role?.name}"?`,
         confirmText: confirmModal.role?.is_active ? 'Deactivate' : 'Activate',
         confirmType: (confirmModal.role?.is_active ? 'danger' : 'success') as 'danger' | 'success',
+        loading: updatingStatus,
         onConfirm: handleToggleStatus,
         onCancel: handleCancelConfirmation,
     };
@@ -306,79 +383,7 @@ export default function RoleMaintenance() {
                     <ButtonComponent text="Add Role" icon={Plus} buttonType="primary" onClick={openCreateModal} />
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border">
-                    <table className="w-full text-left text-sm">
-                        <thead className="bg-muted">
-                            <tr>
-                                <th className="p-4">Role</th>
-                                <th className="p-4">Description</th>
-                                <th className="p-4">Permissions</th>
-                                <th className="p-4">Status</th>
-                                <th className="p-4 text-right">Actions</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            {loading ? (
-                                <tr>
-                                    <td colSpan={5} className="p-8 text-center">
-                                        Loading roles...
-                                    </td>
-                                </tr>
-                            ) : roles.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="p-8 text-center">
-                                        No roles found.
-                                    </td>
-                                </tr>
-                            ) : (
-                                roles.map((role) => (
-                                    <tr key={role.id} className="border-t">
-                                        <td className="p-4 font-medium">{role.name}</td>
-                                        <td className="p-4">{role.description || '-'}</td>
-                                        <td className="p-4">
-                                            {role.name === 'super_admin'
-                                                ? permissions.filter((permission) => permission.is_active).length
-                                                : role.permissions.length}
-                                        </td>
-                                        <td className="p-4">
-                                            <span className={role.is_active ? 'text-green-600' : 'text-red-600'}>
-                                                {role.is_active ? 'Active' : 'Inactive'}
-                                            </span>
-                                        </td>
-                                        <td className="p-2">
-                                            {role.name !== 'super_admin' ? (
-                                                <div className="flex items-center justify-end gap-2 pr-2 whitespace-nowrap">
-                                                    <ButtonComponent
-                                                        text="Edit"
-                                                        icon={Pencil}
-                                                        buttonType="text"
-                                                        customClass="pr-2 justify-center text-blue-600 hover:text-blue-700"
-                                                        onClick={() => openEditModal(role)}
-                                                    />
-
-                                                    <ButtonComponent
-                                                        text={role.is_active ? 'Deactivate' : 'Activate'}
-                                                        icon={role.is_active ? Ban : CheckCircle}
-                                                        buttonType="text"
-                                                        customClass={`min-w-24 justify-center ${
-                                                            role.is_active ? 'text-red-600 hover:text-red-700' : 'text-green-600 hover:text-green-700'
-                                                        }`}
-                                                        onClick={() => openStatusConfirmation(role)}
-                                                    />
-                                                </div>
-                                            ) : (
-                                                <div className="text-right">
-                                                    <span className="text-muted-foreground text-xs">Protected</span>
-                                                </div>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                <TableComponent columns={columns} data={roles} getRowKey={(role) => role.id} loading={loading} emptyMessage="No roles found." />
 
                 {showModal && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
@@ -470,16 +475,7 @@ export default function RoleMaintenance() {
                             </div>
 
                             <div className="flex justify-end gap-2">
-                                <ButtonComponent
-                                    text="Cancel"
-                                    buttonType="danger"
-                                    disabled={saving}
-                                    onClick={() => {
-                                        setShowModal(false);
-                                        setEditingId(null);
-                                        setForm(initialForm);
-                                    }}
-                                />
+                                <ButtonComponent text="Cancel" buttonType="danger" disabled={saving} onClick={closeFormModal} />
 
                                 {!isSuperAdmin && (
                                     <ButtonComponent text="Save" buttonType="success" loading={saving} loadingText="Saving..." onClick={handleSave} />
