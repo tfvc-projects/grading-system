@@ -8,12 +8,24 @@ use Inertia\Inertia;
 Route::middleware('auth')->group(function () {
     Route::redirect('settings', 'settings/profile');
 
-    Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    // Profile Settings - All authenticated users
+    Route::get('settings/profile', [ProfileController::class, 'edit'])
+        ->name('profile.edit');
 
-    Route::get('settings/password', [PasswordController::class, 'edit'])->name('password.edit');
-    Route::put('settings/password', [PasswordController::class, 'update'])->name('password.update');
+    Route::patch('settings/profile', [ProfileController::class, 'update'])
+        ->name('profile.update');
+
+    Route::delete('settings/profile', [ProfileController::class, 'destroy'])
+        ->name('profile.destroy');
+
+    // Password Settings - Super Admin only
+    Route::middleware('role:super_admin')->group(function () {
+        Route::get('settings/password', [PasswordController::class, 'edit'])
+            ->name('password.edit');
+
+        Route::put('settings/password', [PasswordController::class, 'update'])
+            ->name('password.update');
+    });
 
     Route::get('settings/appearance', function () {
         return Inertia::render('settings/appearance');

@@ -1,3 +1,5 @@
+import FeedbackComponent from '@/components/feedback-component';
+// import GlobalFeedback from '@/components/global-feedback';
 import AppLayoutTemplate from '@/layouts/app/app-sidebar-layout';
 import { type BreadcrumbItem } from '@/types';
 
@@ -9,5 +11,7 @@ interface AppLayoutProps {
 export default ({ children, breadcrumbs, ...props }: AppLayoutProps) => (
     <AppLayoutTemplate breadcrumbs={breadcrumbs} {...props}>
         {children}
+        {/* <GlobalFeedback /> */}
+        <FeedbackComponent />
     </AppLayoutTemplate>
 );

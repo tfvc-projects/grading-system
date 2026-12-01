@@ -1,0 +1,304 @@
+import ButtonComponent from '@/components/button-component';
+import LoadingComponent from '@/components/loading-component';
+import ModalComponent from '@/components/modal-component';
+import TableComponent, { type TableColumn } from '@/components/table-component';
+import AppLayout from '@/layouts/app-layout';
+import { type BreadcrumbItem } from '@/types';
+import { Head } from '@inertiajs/react';
+import { Ban, CheckCircle, Pencil, Plus, ShieldCheck } from 'lucide-react';
+import type { Role } from './store';
+import { useRoles } from './use-roles';
+
+const breadcrumbs: BreadcrumbItem[] = [
+    {
+        title: 'Role Maintenance',
+        href: '/roles',
+    },
+];
+
+export default function RoleMaintenance() {
+    const {
+        // Data
+        roles,
+        permissions,
+        loading,
+
+        // Form
+        showModal,
+        editingId,
+        form,
+        setForm,
+        saving,
+        isSuperAdmin,
+
+        // Role actions
+        openCreateModal,
+        openEditModal,
+        closeFormModal,
+        handleSave,
+
+        // Status confirmation
+        confirmModal,
+        updatingStatus,
+        openStatusConfirmation,
+        handleCancelConfirmation,
+        handleToggleStatus,
+
+        // Permission helpers
+        getViewPermission,
+        togglePermission,
+        toggleModulePermissions,
+        groupedPermissions,
+    } = useRoles();
+
+    // ==========================================
+    // TABLE COLUMNS
+    // ==========================================
+
+    const columns: TableColumn<Role>[] = [
+        {
+            key: 'actions',
+            label: 'Actions',
+            headerClassName: 'w-[140px] min-w-[140px] whitespace-nowrap text-center px-4',
+            className: 'w-[140px] min-w-[140px] whitespace-nowrap text-center px-4',
+            render: (role) =>
+                role.name === 'super_admin' ? (
+                    <div className="flex justify-center">
+                        <span className="group relative">
+                            <ShieldCheck className="text-muted-foreground size-7 cursor-pointer rounded-md p-0.5" />
+
+                            <span className="pointer-events-none absolute bottom-full left-1/2 z-[100] mb-2 min-w-max -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                                Protected Account
+                                <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                            </span>
+                        </span>
+                    </div>
+                ) : (
+                    <div className="flex items-center justify-center gap-3">
+                        <span className="group relative">
+                            <ButtonComponent
+                                icon={Pencil}
+                                buttonType="text"
+                                customClass="size-8 rounded-md p-0 text-blue-600 hover:bg-blue-50"
+                                aria-label="Edit"
+                                onClick={() => openEditModal(role)}
+                            />
+
+                            <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                                Edit
+                                <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                            </span>
+                        </span>
+
+                        <span className="group relative">
+                            <ButtonComponent
+                                icon={role.is_active ? Ban : CheckCircle}
+                                buttonType="text"
+                                customClass={`size-8 rounded-md p-0 ${
+                                    role.is_active ? 'text-red-600 hover:bg-red-50' : 'text-green-600 hover:bg-green-50'
+                                }`}
+                                aria-label={role.is_active ? 'Deactivate' : 'Activate'}
+                                onClick={() => openStatusConfirmation(role)}
+                            />
+
+                            <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                                {role.is_active ? 'Deactivate' : 'Activate'}
+                                <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                            </span>
+                        </span>
+                    </div>
+                ),
+        },
+        {
+            key: 'name',
+            label: 'Role',
+            render: (role) => <span className="font-medium">{role.name}</span>,
+        },
+        {
+            key: 'description',
+            label: 'Description',
+            render: (role) => role.description || '-',
+        },
+        {
+            key: 'permissions',
+            label: 'Permissions',
+            render: (role) =>
+                role.name === 'super_admin' ? permissions.filter((permission) => permission.is_active).length : role.permissions.length,
+        },
+        {
+            key: 'status',
+            label: 'Status',
+            render: (role) => (
+                <span
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                        role.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                    }`}
+                >
+                    {role.is_active ? 'Active' : 'Inactive'}
+                </span>
+            ),
+        },
+    ];
+
+    // ==========================================
+    // STATUS CONFIRMATION MODAL
+    // ==========================================
+
+    const statusModal = {
+        show: confirmModal.show,
+        title: `${confirmModal.role?.is_active ? 'Deactivate' : 'Activate'} Role?`,
+        message: `Are you sure you want to ${confirmModal.role?.is_active ? 'deactivate' : 'activate'} "${confirmModal.role?.name}"?`,
+        confirmText: confirmModal.role?.is_active ? 'Deactivate' : 'Activate',
+        confirmType: (confirmModal.role?.is_active ? 'danger' : 'success') as 'danger' | 'success',
+        loading: updatingStatus,
+        onConfirm: handleToggleStatus,
+        onCancel: handleCancelConfirmation,
+    };
+
+    // ==========================================
+    // UI
+    // ==========================================
+
+    return (
+        <AppLayout breadcrumbs={breadcrumbs}>
+            <Head title="Role Maintenance" />
+
+            <div className="flex h-full flex-1 flex-col gap-4 rounded-xl p-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h1 className="text-2xl font-bold">Role Maintenance</h1>
+                        <p className="text-muted-foreground mt-1 text-sm">Manage system roles and their permissions.</p>
+                    </div>
+
+                    <ButtonComponent text="Add Role" icon={Plus} buttonType="primary" onClick={openCreateModal} />
+                </div>
+
+                {/* Roles List */}
+                {loading ? (
+                    <LoadingComponent loading={loading} loadingType="skeleton" type="table" actionCount={2} items={5} />
+                ) : (
+                    <TableComponent columns={columns} data={roles} getRowKey={(role) => role.id} emptyMessage="No roles found." />
+                )}
+
+                {/* Create / Edit Role Modal */}
+                {showModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+                        <div className="bg-background my-8 w-full max-w-2xl space-y-5 rounded-xl p-6 shadow-xl">
+                            <h2 className="text-xl font-semibold">{editingId ? 'Edit Role' : 'Add Role'}</h2>
+
+                            {/* Role Details */}
+                            <div className="space-y-3">
+                                <input
+                                    value={form.name}
+                                    onChange={(event) =>
+                                        setForm({
+                                            ...form,
+                                            name: event.target.value,
+                                        })
+                                    }
+                                    placeholder="Role Name (e.g. teacher)"
+                                    className="w-full rounded-lg border px-3 py-2"
+                                />
+
+                                <textarea
+                                    value={form.description}
+                                    onChange={(event) =>
+                                        setForm({
+                                            ...form,
+                                            description: event.target.value,
+                                        })
+                                    }
+                                    placeholder="Role Description"
+                                    className="w-full rounded-lg border px-3 py-2"
+                                />
+
+                                <label className="flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.is_active}
+                                        onChange={(event) =>
+                                            setForm({
+                                                ...form,
+                                                is_active: event.target.checked,
+                                            })
+                                        }
+                                    />
+                                    Active
+                                </label>
+                            </div>
+
+                            {/* Assign Permissions */}
+                            <div>
+                                <h3 className="mb-3 font-semibold">Assign Permissions</h3>
+
+                                <div className="max-h-72 space-y-4 overflow-y-auto rounded-lg border p-4">
+                                    {isSuperAdmin && (
+                                        <p className="text-sm text-green-600">Super Admin has full system access. Permissions cannot be modified.</p>
+                                    )}
+
+                                    {Object.entries(groupedPermissions).length === 0 ? (
+                                        <p className="text-muted-foreground text-sm">No active permissions available.</p>
+                                    ) : (
+                                        Object.entries(groupedPermissions).map(([module, modulePermissions]) => (
+                                            <div key={module}>
+                                                <div className="mb-3 flex items-center justify-between">
+                                                    <h4 className="font-medium">{module}</h4>
+
+                                                    <label className="flex items-center gap-2 text-sm font-medium">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={modulePermissions.every((permission) =>
+                                                                form.permission_ids.includes(permission.id),
+                                                            )}
+                                                            disabled={isSuperAdmin || !getViewPermission(module)}
+                                                            onChange={() => toggleModulePermissions(module)}
+                                                        />
+                                                        Check All
+                                                    </label>
+                                                </div>
+
+                                                <div className="grid gap-2 sm:grid-cols-2">
+                                                    {modulePermissions.map((permission) => {
+                                                        const viewPermission = getViewPermission(module);
+
+                                                        const isView = permission.id === viewPermission?.id;
+
+                                                        const hasView = viewPermission ? form.permission_ids.includes(viewPermission.id) : false;
+
+                                                        return (
+                                                            <label key={permission.id} className="flex items-center gap-2 text-sm">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={isSuperAdmin || form.permission_ids.includes(permission.id)}
+                                                                    disabled={isSuperAdmin || (!isView && !hasView)}
+                                                                    onChange={() => togglePermission(permission.id)}
+                                                                />
+                                                                {permission.name}
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Form Actions */}
+                            <div className="flex justify-end gap-2">
+                                <ButtonComponent text="Cancel" buttonType="danger" disabled={saving} onClick={closeFormModal} />
+
+                                {!isSuperAdmin && (
+                                    <ButtonComponent text="Save" buttonType="success" loading={saving} loadingText="Saving..." onClick={handleSave} />
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Status Confirmation Modal */}
+            <ModalComponent {...statusModal} />
+        </AppLayout>
+    );
+}
