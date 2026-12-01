@@ -1,26 +1,19 @@
 import ButtonComponent from '@/components/button-component';
+import LoadingComponent from '@/components/loading-component';
 import ModalComponent from '@/components/modal-component';
 import TableComponent, { type TableColumn } from '@/components/table-component';
 import AppLayout from '@/layouts/app-layout';
-import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
 import type { AxiosError } from 'axios';
 import { Ban, CheckCircle, Eye, KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserCog, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { UserStore, type Role, type User } from './store';
 import ViewUserModal from './view';
 
-interface Role {
-    id: number;
-    name: string;
-}
-
-interface User {
-    id: number;
-    name: string;
-    email: string;
-    is_active: boolean;
-    roles: Role[];
+interface ApiError {
+    message?: string;
+    errors?: Record<string, string[]>;
 }
 
 type ConfirmationAction = 'delete' | 'status' | 'reset';
@@ -29,11 +22,6 @@ interface ConfirmationState {
     show: boolean;
     user: User | null;
     action: ConfirmationAction | null;
-}
-
-interface ApiError {
-    message?: string;
-    errors?: Record<string, string[]>;
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -51,44 +39,84 @@ const showFeedback = (type: 'success' | 'error' | 'warning' | 'info', message: s
     );
 };
 
-const getErrorMessage = (error: unknown, fallback: string) => {
+const getErrorMessage = (error: unknown, fallback: string): string => {
     const axiosError = error as AxiosError<ApiError>;
     return axiosError.response?.data?.message ?? fallback;
 };
 
 export default function UsersIndex() {
+    // ==========================================
+    // STATES
+    // ==========================================
+
     const [users, setUsers] = useState<User[]>([]);
+    const [availableRoles, setAvailableRoles] = useState<Role[]>([]);
     const [loading, setLoading] = useState(true);
+
     const [viewingUser, setViewingUser] = useState<User | null>(null);
 
+    // Create / Edit User
     const [showCreateModal, setShowCreateModal] = useState(false);
+    const [editingUser, setEditingUser] = useState<User | null>(null);
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
+    const [updating, setUpdating] = useState(false);
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
-    const [editingUser, setEditingUser] = useState<User | null>(null);
-    const [updating, setUpdating] = useState(false);
-
-    const [availableRoles, setAvailableRoles] = useState<Role[]>([]);
-    const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([]);
+    // Assign Roles
     const [assigningUser, setAssigningUser] = useState<User | null>(null);
+    const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([]);
     const [assigning, setAssigning] = useState(false);
 
+    // Confirmation
+    const [confirmModal, setConfirmModal] = useState<ConfirmationState>({
+        show: false,
+        user: null,
+        action: null,
+    });
+    const [confirming, setConfirming] = useState(false);
+
+    // Search / Filter / Sorting / Pagination
     const [search, setSearch] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const [roleFilter, setRoleFilter] = useState('all');
     const [sortBy, setSortBy] = useState('name');
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
-    const [confirmModal, setConfirmModal] = useState<ConfirmationState>({
-        show: false,
-        user: null,
-        action: null,
-    });
+    // ==========================================
+    // DATA FETCHING
+    // ==========================================
 
-    const [confirming, setConfirming] = useState(false);
+    const fetchUsers = async () => {
+        try {
+            const data = await UserStore.getUsers();
+            setUsers(data);
+            setCurrentPage(1);
+        } catch (error) {
+            showFeedback('error', getErrorMessage(error, 'Failed to load users.'));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const fetchRoles = async () => {
+        try {
+            const data = await UserStore.getRoles();
+            setAvailableRoles(data);
+        } catch (error) {
+            showFeedback('error', getErrorMessage(error, 'Failed to load roles.'));
+        }
+    };
+
+    useEffect(() => {
+        fetchUsers();
+        fetchRoles();
+    }, []);
+
+    // ==========================================
+    // SEARCH / FILTER / SORT / PAGINATION
+    // ==========================================
 
     const filteredUsers = users.filter((user) => {
         const matchesSearch = user.name.toLowerCase().includes(search.toLowerCase()) || user.email.toLowerCase().includes(search.toLowerCase());
@@ -120,7 +148,6 @@ export default function UsersIndex() {
         }
 
         const result = valueA.localeCompare(valueB);
-
         return sortOrder === 'asc' ? result : -result;
     });
 
@@ -129,31 +156,257 @@ export default function UsersIndex() {
     const startIndex = (currentPage - 1) * usersPerPage;
     const paginatedUsers = sortedUsers.slice(startIndex, startIndex + usersPerPage);
 
-    const fetchUsers = async () => {
+    // ==========================================
+    // VALIDATION
+    // ==========================================
+
+    const handleValidationErrors = (error: unknown): boolean => {
+        const axiosError = error as AxiosError<ApiError>;
+
+        if (axiosError.response?.status !== 422) {
+            return false;
+        }
+
+        const errors = axiosError.response.data.errors ?? {};
+        const formattedErrors: Record<string, string> = {};
+
+        Object.keys(errors).forEach((key) => {
+            formattedErrors[key] = errors[key][0];
+        });
+
+        setValidationErrors(formattedErrors);
+        return true;
+    };
+
+    // ==========================================
+    // CREATE USER
+    // ==========================================
+
+    const openCreateModal = () => {
+        setName('');
+        setEmail('');
+        setEditingUser(null);
+        setValidationErrors({});
+        setShowCreateModal(true);
+    };
+
+    const closeCreateModal = () => {
+        if (saving || updating) return;
+
+        setShowCreateModal(false);
+        setEditingUser(null);
+        setName('');
+        setEmail('');
+        setValidationErrors({});
+    };
+
+    const handleCreateUser = async (event: FormEvent) => {
+        event.preventDefault();
+
+        setSaving(true);
+        setValidationErrors({});
+
         try {
-            const response = await api.get('/users');
-            setUsers(response.data.data);
-            setCurrentPage(1);
-        } catch (err) {
-            showFeedback('error', getErrorMessage(err, 'Failed to load users.'));
+            await UserStore.createUser({ name, email });
+
+            setShowCreateModal(false);
+            setName('');
+            setEmail('');
+
+            showFeedback('success', 'User created successfully.');
+            await fetchUsers();
+        } catch (error) {
+            if (!handleValidationErrors(error)) {
+                showFeedback('error', getErrorMessage(error, 'Failed to create user.'));
+            }
         } finally {
-            setLoading(false);
+            setSaving(false);
         }
     };
 
-    const fetchRoles = async () => {
+    // ==========================================
+    // EDIT USER
+    // ==========================================
+
+    const openEditModal = (user: User) => {
+        setEditingUser(user);
+        setName(user.name);
+        setEmail(user.email);
+        setValidationErrors({});
+        setShowCreateModal(false);
+    };
+
+    const handleUpdateUser = async (event: FormEvent) => {
+        event.preventDefault();
+
+        if (!editingUser) return;
+
+        setUpdating(true);
+        setValidationErrors({});
+
         try {
-            const response = await api.get('/roles');
-            setAvailableRoles(response.data.data);
-        } catch (err) {
-            showFeedback('error', getErrorMessage(err, 'Failed to load roles.'));
+            await UserStore.updateUser(editingUser.id, { name, email });
+
+            setEditingUser(null);
+            setName('');
+            setEmail('');
+
+            showFeedback('success', 'User updated successfully.');
+            await fetchUsers();
+        } catch (error) {
+            if (!handleValidationErrors(error)) {
+                showFeedback('error', getErrorMessage(error, 'Failed to update user.'));
+            }
+        } finally {
+            setUpdating(false);
         }
     };
 
-    useEffect(() => {
-        fetchUsers();
-        fetchRoles();
-    }, []);
+    // ==========================================
+    // ASSIGN ROLES
+    // ==========================================
+
+    const openAssignRolesModal = (user: User) => {
+        setAssigningUser(user);
+        setSelectedRoleIds(user.roles.map((role) => role.id));
+    };
+
+    const closeAssignRolesModal = () => {
+        if (assigning) return;
+
+        setAssigningUser(null);
+        setSelectedRoleIds([]);
+    };
+
+    const handleRoleChange = (roleId: number, checked: boolean) => {
+        setSelectedRoleIds((current) => (checked ? [...current, roleId] : current.filter((id) => id !== roleId)));
+    };
+
+    const handleAssignRoles = async (event: FormEvent) => {
+        event.preventDefault();
+
+        if (!assigningUser) return;
+
+        setAssigning(true);
+
+        try {
+            await UserStore.assignRoles(assigningUser.id, {
+                role_ids: selectedRoleIds,
+            });
+
+            setAssigningUser(null);
+            setSelectedRoleIds([]);
+
+            showFeedback('success', 'User roles updated successfully.');
+            await fetchUsers();
+        } catch (error) {
+            showFeedback('error', getErrorMessage(error, 'Failed to assign roles.'));
+        } finally {
+            setAssigning(false);
+        }
+    };
+
+    // ==========================================
+    // CONFIRMATION ACTIONS
+    // ==========================================
+
+    const openConfirmation = (user: User, action: ConfirmationAction) => {
+        setConfirmModal({
+            show: true,
+            user,
+            action,
+        });
+    };
+
+    const closeConfirmation = () => {
+        if (confirming) return;
+
+        setConfirmModal({
+            show: false,
+            user: null,
+            action: null,
+        });
+    };
+
+    const handleConfirmAction = async () => {
+        const user = confirmModal.user;
+        const action = confirmModal.action;
+
+        if (!user || !action) return;
+
+        try {
+            setConfirming(true);
+
+            if (action === 'delete') {
+                await UserStore.deleteUser(user.id);
+                showFeedback('success', `User "${user.name}" deleted successfully.`);
+            }
+
+            if (action === 'status') {
+                const newStatus = !user.is_active;
+
+                await UserStore.updateStatus(user.id, newStatus);
+
+                showFeedback('success', `User "${user.name}" ${newStatus ? 'activated' : 'deactivated'} successfully.`);
+            }
+
+            if (action === 'reset') {
+                await UserStore.resetPassword(user.id);
+
+                showFeedback('success', 'Password reset successfully. Default password: Tfvc@2026');
+            }
+
+            setConfirmModal({
+                show: false,
+                user: null,
+                action: null,
+            });
+
+            if (action !== 'reset') {
+                await fetchUsers();
+            }
+        } catch (error) {
+            const fallback =
+                action === 'delete' ? 'Failed to delete user.' : action === 'status' ? 'Failed to update user status.' : 'Failed to reset password.';
+
+            showFeedback('error', getErrorMessage(error, fallback));
+        } finally {
+            setConfirming(false);
+        }
+    };
+
+    // ==========================================
+    // CONFIRMATION MODAL CONTENT
+    // ==========================================
+
+    const confirmationTitle =
+        confirmModal.action === 'delete'
+            ? 'Delete User?'
+            : confirmModal.action === 'reset'
+              ? 'Reset Password?'
+              : `${confirmModal.user?.is_active ? 'Deactivate' : 'Activate'} User?`;
+
+    const confirmationMessage =
+        confirmModal.action === 'delete'
+            ? `Are you sure you want to delete "${confirmModal.user?.name}"? This action cannot be undone.`
+            : confirmModal.action === 'reset'
+              ? `Are you sure you want to reset the password for "${confirmModal.user?.name}"?`
+              : `Are you sure you want to ${confirmModal.user?.is_active ? 'deactivate' : 'activate'} "${confirmModal.user?.name}"?`;
+
+    const confirmationButtonText =
+        confirmModal.action === 'delete'
+            ? 'Delete'
+            : confirmModal.action === 'reset'
+              ? 'Reset Password'
+              : confirmModal.user?.is_active
+                ? 'Deactivate'
+                : 'Activate';
+
+    const confirmationButtonType = confirmModal.action === 'delete' || confirmModal.user?.is_active ? 'danger' : 'success';
+
+    // ==========================================
+    // TABLE COLUMNS
+    // ==========================================
 
     const columns: TableColumn<User>[] = [
         {
@@ -266,239 +519,9 @@ export default function UsersIndex() {
         },
     ];
 
-    const openCreateModal = () => {
-        setName('');
-        setEmail('');
-        setError('');
-        setValidationErrors({});
-        setEditingUser(null);
-        setShowCreateModal(true);
-    };
-
-    const closeCreateModal = () => {
-        if (saving || updating) return;
-
-        setShowCreateModal(false);
-        setEditingUser(null);
-        setName('');
-        setEmail('');
-        setError('');
-        setValidationErrors({});
-    };
-
-    const handleValidationErrors = (err: unknown) => {
-        const axiosError = err as AxiosError<ApiError>;
-
-        if (axiosError.response?.status === 422) {
-            const errors = axiosError.response.data.errors ?? {};
-            const formattedErrors: Record<string, string> = {};
-
-            Object.keys(errors).forEach((key) => {
-                formattedErrors[key] = errors[key][0];
-            });
-
-            setValidationErrors(formattedErrors);
-            return true;
-        }
-
-        return false;
-    };
-
-    const handleCreateUser = async (e: FormEvent) => {
-        e.preventDefault();
-
-        setSaving(true);
-        setError('');
-        setValidationErrors({});
-
-        try {
-            await api.post('/users', { name, email });
-
-            setShowCreateModal(false);
-            setName('');
-            setEmail('');
-
-            showFeedback('success', 'User created successfully.');
-            await fetchUsers();
-        } catch (err) {
-            if (!handleValidationErrors(err)) {
-                showFeedback('error', getErrorMessage(err, 'Failed to create user.'));
-            }
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const openEditModal = (user: User) => {
-        setEditingUser(user);
-        setName(user.name);
-        setEmail(user.email);
-        setError('');
-        setValidationErrors({});
-        setShowCreateModal(false);
-    };
-
-    const handleUpdateUser = async (e: FormEvent) => {
-        e.preventDefault();
-
-        if (!editingUser) return;
-
-        setUpdating(true);
-        setError('');
-        setValidationErrors({});
-
-        try {
-            await api.put(`/users/${editingUser.id}`, { name, email });
-
-            setEditingUser(null);
-            setName('');
-            setEmail('');
-
-            showFeedback('success', 'User updated successfully.');
-            await fetchUsers();
-        } catch (err) {
-            if (!handleValidationErrors(err)) {
-                showFeedback('error', getErrorMessage(err, 'Failed to update user.'));
-            }
-        } finally {
-            setUpdating(false);
-        }
-    };
-
-    const openAssignRolesModal = (user: User) => {
-        setAssigningUser(user);
-        setSelectedRoleIds(user.roles.map((role) => role.id));
-        setError('');
-    };
-
-    const closeAssignRolesModal = () => {
-        if (assigning) return;
-
-        setAssigningUser(null);
-        setSelectedRoleIds([]);
-        setError('');
-    };
-
-    const handleAssignRoles = async (e: FormEvent) => {
-        e.preventDefault();
-
-        if (!assigningUser) return;
-
-        setAssigning(true);
-        setError('');
-
-        try {
-            await api.put(`/users/${assigningUser.id}/roles`, {
-                role_ids: selectedRoleIds,
-            });
-
-            setAssigningUser(null);
-            setSelectedRoleIds([]);
-
-            showFeedback('success', 'User roles updated successfully.');
-            await fetchUsers();
-        } catch (err) {
-            showFeedback('error', getErrorMessage(err, 'Failed to assign roles.'));
-        } finally {
-            setAssigning(false);
-        }
-    };
-
-    const handleRoleChange = (roleId: number, checked: boolean) => {
-        setSelectedRoleIds((current) => (checked ? [...current, roleId] : current.filter((id) => id !== roleId)));
-    };
-
-    const openConfirmation = (user: User, action: ConfirmationAction) => {
-        setConfirmModal({
-            show: true,
-            user,
-            action,
-        });
-    };
-
-    const closeConfirmation = () => {
-        if (confirming) return;
-
-        setConfirmModal({
-            show: false,
-            user: null,
-            action: null,
-        });
-    };
-
-    const handleConfirmAction = async () => {
-        const user = confirmModal.user;
-        const action = confirmModal.action;
-
-        if (!user || !action) return;
-
-        try {
-            setConfirming(true);
-
-            if (action === 'delete') {
-                await api.delete(`/users/${user.id}`);
-                showFeedback('success', `User "${user.name}" deleted successfully.`);
-            }
-
-            if (action === 'status') {
-                const newStatus = !user.is_active;
-
-                await api.patch(`/users/${user.id}/status`, {
-                    is_active: newStatus,
-                });
-
-                showFeedback('success', `User "${user.name}" ${newStatus ? 'activated' : 'deactivated'} successfully.`);
-            }
-
-            if (action === 'reset') {
-                await api.patch(`/users/${user.id}/reset-password`);
-
-                showFeedback('success', 'Password reset successfully. Default password: Tfvc@2026');
-            }
-
-            setConfirmModal({
-                show: false,
-                user: null,
-                action: null,
-            });
-
-            if (action !== 'reset') {
-                await fetchUsers();
-            }
-        } catch (err) {
-            const fallback =
-                action === 'delete' ? 'Failed to delete user.' : action === 'status' ? 'Failed to update user status.' : 'Failed to reset password.';
-
-            showFeedback('error', getErrorMessage(err, fallback));
-        } finally {
-            setConfirming(false);
-        }
-    };
-
-    const confirmationTitle =
-        confirmModal.action === 'delete'
-            ? 'Delete User?'
-            : confirmModal.action === 'reset'
-              ? 'Reset Password?'
-              : `${confirmModal.user?.is_active ? 'Deactivate' : 'Activate'} User?`;
-
-    const confirmationMessage =
-        confirmModal.action === 'delete'
-            ? `Are you sure you want to delete "${confirmModal.user?.name}"? This action cannot be undone.`
-            : confirmModal.action === 'reset'
-              ? `Are you sure you want to reset the password for "${confirmModal.user?.name}"?`
-              : `Are you sure you want to ${confirmModal.user?.is_active ? 'deactivate' : 'activate'} "${confirmModal.user?.name}"?`;
-
-    const confirmationButtonText =
-        confirmModal.action === 'delete'
-            ? 'Delete'
-            : confirmModal.action === 'reset'
-              ? 'Reset Password'
-              : confirmModal.user?.is_active
-                ? 'Deactivate'
-                : 'Activate';
-
-    const confirmationButtonType = confirmModal.action === 'delete' || confirmModal.user?.is_active ? 'danger' : 'success';
+    // ==========================================
+    // UI
+    // ==========================================
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -510,6 +533,7 @@ export default function UsersIndex() {
                     <p className="text-muted-foreground text-sm">Manage system users and their assigned roles.</p>
                 </div>
 
+                {/* Users List */}
                 <div className="space-y-0">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4">
                         <div>
@@ -520,8 +544,8 @@ export default function UsersIndex() {
                         <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
                             <select
                                 value={roleFilter}
-                                onChange={(e) => {
-                                    setRoleFilter(e.target.value);
+                                onChange={(event) => {
+                                    setRoleFilter(event.target.value);
                                     setCurrentPage(1);
                                 }}
                                 className="bg-background rounded-md border px-3 py-2 text-sm"
@@ -538,8 +562,8 @@ export default function UsersIndex() {
 
                             <select
                                 value={sortBy}
-                                onChange={(e) => {
-                                    setSortBy(e.target.value);
+                                onChange={(event) => {
+                                    setSortBy(event.target.value);
                                     setCurrentPage(1);
                                 }}
                                 className="bg-background rounded-md border px-3 py-2 text-sm"
@@ -551,8 +575,8 @@ export default function UsersIndex() {
 
                             <select
                                 value={sortOrder}
-                                onChange={(e) => {
-                                    setSortOrder(e.target.value as 'asc' | 'desc');
+                                onChange={(event) => {
+                                    setSortOrder(event.target.value as 'asc' | 'desc');
                                     setCurrentPage(1);
                                 }}
                                 className="bg-background rounded-md border px-3 py-2 text-sm"
@@ -564,8 +588,8 @@ export default function UsersIndex() {
                             <input
                                 type="text"
                                 value={search}
-                                onChange={(e) => {
-                                    setSearch(e.target.value);
+                                onChange={(event) => {
+                                    setSearch(event.target.value);
                                     setCurrentPage(1);
                                 }}
                                 placeholder="Search name or email..."
@@ -577,14 +601,13 @@ export default function UsersIndex() {
                     </div>
 
                     {loading ? (
-                        <p className="text-muted-foreground p-4 text-sm">Loading users...</p>
+                        <LoadingComponent loading={loading} loadingType="skeleton" type="table" actionCount={6} items={5} />
                     ) : (
                         <div className="overflow-x-auto">
                             <TableComponent
                                 columns={columns}
                                 data={paginatedUsers}
                                 getRowKey={(user) => user.id}
-                                loading={loading}
                                 emptyMessage="No users found."
                                 pagination={{
                                     enabled: true,
@@ -600,6 +623,7 @@ export default function UsersIndex() {
                 </div>
             </div>
 
+            {/* Create / Edit User Modal */}
             {(showCreateModal || editingUser) && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
                     <div className="bg-background w-full max-w-md rounded-xl p-6 shadow-lg">
@@ -616,14 +640,12 @@ export default function UsersIndex() {
                         </div>
 
                         <form onSubmit={editingUser ? handleUpdateUser : handleCreateUser} className="space-y-4">
-                            {error && <div className="bg-destructive/10 text-destructive rounded-md p-3 text-sm">{error}</div>}
-
                             <div>
                                 <label className="mb-1 block text-sm font-medium">Full Name</label>
                                 <input
                                     type="text"
                                     value={name}
-                                    onChange={(e) => setName(e.target.value)}
+                                    onChange={(event) => setName(event.target.value)}
                                     placeholder="Enter full name"
                                     required
                                     className="bg-background focus:ring-primary w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2"
@@ -636,7 +658,7 @@ export default function UsersIndex() {
                                 <input
                                     type="email"
                                     value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
+                                    onChange={(event) => setEmail(event.target.value)}
                                     placeholder="Enter email address"
                                     required
                                     className="bg-background focus:ring-primary w-full rounded-md border px-3 py-2 text-sm outline-none focus:ring-2"
@@ -660,6 +682,7 @@ export default function UsersIndex() {
                 </div>
             )}
 
+            {/* Assign Roles Modal */}
             {assigningUser && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
                     <div className="bg-background w-full max-w-md rounded-xl p-4 shadow-lg">
@@ -685,7 +708,7 @@ export default function UsersIndex() {
                                                 <input
                                                     type="checkbox"
                                                     checked={selectedRoleIds.includes(role.id)}
-                                                    onChange={(e) => handleRoleChange(role.id, e.target.checked)}
+                                                    onChange={(event) => handleRoleChange(role.id, event.target.checked)}
                                                 />
                                                 <span className="text-sm font-medium">{role.name}</span>
                                             </label>
@@ -709,6 +732,7 @@ export default function UsersIndex() {
                 </div>
             )}
 
+            {/* Confirmation Modal */}
             <ModalComponent
                 show={confirmModal.show}
                 title={confirmationTitle}
@@ -720,6 +744,7 @@ export default function UsersIndex() {
                 onCancel={closeConfirmation}
             />
 
+            {/* View User Modal */}
             <ViewUserModal show={!!viewingUser} user={viewingUser} onClose={() => setViewingUser(null)} />
         </AppLayout>
     );

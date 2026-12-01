@@ -1,30 +1,15 @@
 import ButtonComponent from '@/components/button-component';
+import LoadingComponent from '@/components/loading-component';
 import ModalComponent from '@/components/modal-component';
 import TableComponent, { type TableColumn } from '@/components/table-component';
 import AppLayout from '@/layouts/app-layout';
-import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
 import { Ban, CheckCircle, Pencil, Plus, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { RoleStore, type Permission, type Role } from './store';
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Role Maintenance', href: '/roles' }];
-
-type Permission = {
-    id: number;
-    name: string;
-    slug: string;
-    module: string;
-    is_active: boolean;
-};
-
-type Role = {
-    id: number;
-    name: string;
-    description: string | null;
-    is_active: boolean;
-    permissions: Permission[];
-};
 
 type RoleForm = {
     name: string;
@@ -98,10 +83,10 @@ export default function RoleMaintenance() {
         try {
             setLoading(true);
 
-            const [rolesResponse, permissionsResponse] = await Promise.all([api.get('/roles'), api.get('/permissions')]);
+            const [rolesData, permissionsData] = await Promise.all([RoleStore.getRoles(), RoleStore.getPermissions()]);
 
-            setRoles(rolesResponse.data.data);
-            setPermissions(permissionsResponse.data.data);
+            setRoles(rolesData);
+            setPermissions(permissionsData);
         } catch {
             showFeedback('error', 'Unable to load roles and permissions.');
         } finally {
@@ -167,13 +152,15 @@ export default function RoleMaintenance() {
             let roleId = editingId;
 
             if (editingId) {
-                await api.put(`/roles/${editingId}`, roleData);
+                await RoleStore.updateRole(editingId, roleData);
             } else {
-                const response = await api.post('/roles', roleData);
-                roleId = response.data.data.id;
+                const createdRole = await RoleStore.createRole(roleData);
+                roleId = createdRole.id;
             }
 
-            await api.put(`/roles/${roleId}/permissions`, { permission_ids });
+            if (roleId === null) return;
+
+            await RoleStore.assignPermissions(roleId, { permission_ids });
 
             setShowModal(false);
             setForm(initialForm);
@@ -209,9 +196,7 @@ export default function RoleMaintenance() {
         try {
             setUpdatingStatus(true);
 
-            await api.patch(`/roles/${role.id}`, {
-                is_active: newStatus,
-            });
+            await RoleStore.updateStatus(role.id, newStatus);
 
             setConfirmModal({ show: false, role: null });
 
@@ -385,7 +370,11 @@ export default function RoleMaintenance() {
                     <ButtonComponent text="Add Role" icon={Plus} buttonType="primary" onClick={openCreateModal} />
                 </div>
 
-                <TableComponent columns={columns} data={roles} getRowKey={(role) => role.id} loading={loading} emptyMessage="No roles found." />
+                {loading ? (
+                    <LoadingComponent loading={loading} loadingType="skeleton" type="table" actionCount={2} items={5} />
+                ) : (
+                    <TableComponent columns={columns} data={roles} getRowKey={(role) => role.id} emptyMessage="No roles found." />
+                )}
 
                 {showModal && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">

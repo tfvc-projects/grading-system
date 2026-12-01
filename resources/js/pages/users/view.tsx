@@ -1,17 +1,5 @@
 import ModalComponent from '@/components/modal-component';
-
-interface Role {
-    id: number;
-    name: string;
-}
-
-interface User {
-    id: number;
-    name: string;
-    email: string;
-    is_active: boolean;
-    roles: Role[];
-}
+import type { User } from './store';
 
 interface ViewUserModalProps {
     show: boolean;
