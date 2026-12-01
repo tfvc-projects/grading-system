@@ -19,7 +19,7 @@ class SuperAdminSeeder extends Seeder
         );
 
         $user = User::updateOrCreate(
-            ['email' => 'superadmin@tfvc.local'],
+            ['email' => 'superadmin@tfvc.com'],
             [
                 'name' => 'TFVC Super Admin',
                 'password' => 'Tfvc@2026',

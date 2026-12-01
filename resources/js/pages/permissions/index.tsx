@@ -1,157 +1,50 @@
 import ButtonComponent from '@/components/button-component';
+import LoadingComponent from '@/components/loading-component';
 import ModalComponent from '@/components/modal-component';
 import TableComponent, { type TableColumn } from '@/components/table-component';
 import AppLayout from '@/layouts/app-layout';
-import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
-import type { AxiosError } from 'axios';
 import { Ban, CheckCircle, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import type { Permission } from './store';
+import { usePermissions } from './use-permissions';
 
-const breadcrumbs: BreadcrumbItem[] = [{ title: 'Permission Maintenance', href: '/permissions' }];
-
-type Permission = {
-    id: number;
-    name: string;
-    slug: string;
-    module: string;
-    description: string | null;
-    is_active: boolean;
-};
-
-type SyncResult = {
-    total: number;
-    created: number;
-    existing: number;
-};
-
-type ApiError = {
-    message?: string;
-};
-
-const showFeedback = (type: 'success' | 'error' | 'warning' | 'info', message: string) => {
-    window.dispatchEvent(
-        new CustomEvent('app:feedback', {
-            detail: { type, message },
-        }),
-    );
-};
-
-const getErrorMessage = (error: unknown, fallback: string) => {
-    const axiosError = error as AxiosError<ApiError>;
-    return axiosError.response?.data?.message ?? fallback;
-};
+const breadcrumbs: BreadcrumbItem[] = [
+    {
+        title: 'Permission Maintenance',
+        href: '/permissions',
+    },
+];
 
 export default function PermissionMaintenance() {
-    const [permissions, setPermissions] = useState<Permission[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [syncing, setSyncing] = useState(false);
-    const [updating, setUpdating] = useState(false);
+    const {
+        // Data
+        loading,
 
-    const [search, setSearch] = useState('');
-    const [selectedModule, setSelectedModule] = useState('all');
-    const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
+        // Search and Filter
+        search,
+        setSearch,
+        selectedModule,
+        setSelectedModule,
+        modules,
+        filteredPermissions,
 
-    const [confirmModal, setConfirmModal] = useState<{
-        show: boolean;
-        permission: Permission | null;
-    }>({
-        show: false,
-        permission: null,
-    });
+        // Sync
+        syncing,
+        syncResult,
+        handleSync,
 
-    const fetchPermissions = async () => {
-        try {
-            setLoading(true);
+        // Status Confirmation
+        confirmModal,
+        updating,
+        openStatusConfirmation,
+        handleCancelConfirmation,
+        handleConfirmStatus,
+    } = usePermissions();
 
-            const response = await api.get('/permissions');
-            setPermissions(response.data.data);
-        } catch (error) {
-            showFeedback('error', getErrorMessage(error, 'Unable to load permissions.'));
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchPermissions();
-    }, []);
-
-    const modules = [...new Set(permissions.map((permission) => permission.module))];
-
-    const filteredPermissions = permissions.filter((permission) => {
-        const matchesSearch =
-            permission.name.toLowerCase().includes(search.toLowerCase()) || permission.slug.toLowerCase().includes(search.toLowerCase());
-
-        const matchesModule = selectedModule === 'all' || permission.module === selectedModule;
-
-        return matchesSearch && matchesModule;
-    });
-
-    const handleSync = async () => {
-        try {
-            setSyncing(true);
-            setSyncResult(null);
-
-            const response = await api.post('/permissions/sync');
-
-            setSyncResult(response.data.data);
-
-            showFeedback('success', response.data.message ?? 'Permissions synchronized successfully.');
-
-            await fetchPermissions();
-        } catch (error) {
-            showFeedback('error', getErrorMessage(error, 'Unable to synchronize permissions.'));
-        } finally {
-            setSyncing(false);
-        }
-    };
-
-    const openStatusConfirmation = (permission: Permission) => {
-        setConfirmModal({
-            show: true,
-            permission,
-        });
-    };
-
-    const handleCancelConfirmation = () => {
-        if (updating) return;
-
-        setConfirmModal({
-            show: false,
-            permission: null,
-        });
-    };
-
-    const handleConfirmStatus = async () => {
-        const permission = confirmModal.permission;
-        if (!permission) return;
-
-        const newStatus = !permission.is_active;
-        const action = newStatus ? 'activate' : 'deactivate';
-
-        try {
-            setUpdating(true);
-
-            await api.patch(`/permissions/${permission.id}`, {
-                is_active: newStatus,
-            });
-
-            setConfirmModal({
-                show: false,
-                permission: null,
-            });
-
-            await fetchPermissions();
-
-            showFeedback('success', `Permission ${action}d successfully.`);
-        } catch (error) {
-            showFeedback('error', getErrorMessage(error, `Unable to ${action} permission.`));
-        } finally {
-            setUpdating(false);
-        }
-    };
+    // ==========================================
+    // TABLE COLUMNS
+    // ==========================================
 
     const columns: TableColumn<Permission>[] = [
         {
@@ -215,6 +108,10 @@ export default function PermissionMaintenance() {
         },
     ];
 
+    // ==========================================
+    // CONFIRMATION MODAL
+    // ==========================================
+
     const statusModal = {
         show: confirmModal.show,
         title: `${confirmModal.permission?.is_active ? 'Deactivate' : 'Activate'} Permission?`,
@@ -226,11 +123,16 @@ export default function PermissionMaintenance() {
         onCancel: handleCancelConfirmation,
     };
 
+    // ==========================================
+    // UI
+    // ==========================================
+
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title="Permission Maintenance" />
 
             <div className="flex h-full flex-1 flex-col gap-4 rounded-xl p-4">
+                {/* Page Header */}
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <h1 className="text-2xl font-bold">Permission Maintenance</h1>
@@ -240,6 +142,7 @@ export default function PermissionMaintenance() {
                     <ButtonComponent text="Sync Controllers" icon={RefreshCw} loading={syncing} loadingText="Synchronizing..." onClick={handleSync} />
                 </div>
 
+                {/* Sync Results */}
                 {syncResult && (
                     <div className="grid gap-3 sm:grid-cols-3">
                         <div className="rounded-lg border p-4">
@@ -259,6 +162,7 @@ export default function PermissionMaintenance() {
                     </div>
                 )}
 
+                {/* Search and Module Filter */}
                 <div className="flex flex-wrap gap-3">
                     <input
                         type="text"
@@ -283,15 +187,20 @@ export default function PermissionMaintenance() {
                     </select>
                 </div>
 
-                <TableComponent
-                    columns={columns}
-                    data={filteredPermissions}
-                    getRowKey={(permission) => permission.id}
-                    loading={loading}
-                    emptyMessage="No permissions found."
-                />
+                {/* Permissions Table */}
+                {loading ? (
+                    <LoadingComponent loading={loading} loadingType="skeleton" type="table" actionCount={1} items={8} />
+                ) : (
+                    <TableComponent
+                        columns={columns}
+                        data={filteredPermissions}
+                        getRowKey={(permission) => permission.id}
+                        emptyMessage="No permissions found."
+                    />
+                )}
             </div>
 
+            {/* Status Confirmation */}
             <ModalComponent {...statusModal} />
         </AppLayout>
     );
