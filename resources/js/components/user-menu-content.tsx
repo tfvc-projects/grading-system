@@ -12,6 +12,15 @@ interface UserMenuContentProps {
 export function UserMenuContent({ user }: UserMenuContentProps) {
     const cleanup = useMobileNavigation();
 
+    const userRoles =
+        (
+            user as User & {
+                roles?: { name: string }[];
+            }
+        ).roles ?? [];
+
+    const isSuperAdmin = userRoles.some((role) => role.name === 'super_admin');
+
     const handleLogout = (event: Event) => {
         event.preventDefault();
 
@@ -36,16 +45,20 @@ export function UserMenuContent({ user }: UserMenuContentProps) {
                 </div>
             </DropdownMenuLabel>
 
-            <DropdownMenuSeparator />
+            {isSuperAdmin && (
+                <>
+                    <DropdownMenuSeparator />
 
-            <DropdownMenuGroup>
-                <DropdownMenuItem asChild>
-                    <a className="block w-full" href={route('profile.edit')} onClick={cleanup}>
-                        <Settings className="mr-2" />
-                        Settings
-                    </a>
-                </DropdownMenuItem>
-            </DropdownMenuGroup>
+                    <DropdownMenuGroup>
+                        <DropdownMenuItem asChild>
+                            <a className="block w-full" href={route('profile.edit')} onClick={cleanup}>
+                                <Settings className="mr-2" />
+                                Settings
+                            </a>
+                        </DropdownMenuItem>
+                    </DropdownMenuGroup>
+                </>
+            )}
 
             <DropdownMenuSeparator />
 

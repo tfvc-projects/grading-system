@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import { type NavItem } from '@/types';
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 
 const sidebarNavItems: NavItem[] = [
     {
@@ -26,24 +26,6 @@ const sidebarNavItems: NavItem[] = [
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
     const currentPath = window.location.pathname;
 
-    const { auth } = usePage().props as unknown as {
-        auth: {
-            user: {
-                roles: { name: string }[];
-            };
-        };
-    };
-
-    const isSuperAdmin = auth.user.roles.some((role) => role.name === 'super_admin');
-
-    const visibleNavItems = sidebarNavItems.filter((item) => {
-        if (item.url === '/settings/password') {
-            return isSuperAdmin;
-        }
-
-        return true;
-    });
-
     return (
         <div className="px-4 py-6">
             <Heading title="Settings" description="Manage your profile and account settings" />
@@ -51,7 +33,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <div className="flex flex-col space-y-8 lg:flex-row lg:space-y-0 lg:space-x-12">
                 <aside className="w-full max-w-xl lg:w-48">
                     <nav className="flex flex-col space-y-1 space-x-0">
-                        {visibleNavItems.map((item) => (
+                        {sidebarNavItems.map((item) => (
                             <Button
                                 key={item.url}
                                 size="sm"

@@ -6,8 +6,9 @@ import api from '@/lib/api';
 import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/react';
 import type { AxiosError } from 'axios';
-import { Ban, CheckCircle, KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserCog, X } from 'lucide-react';
+import { Ban, CheckCircle, Eye, KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserCog, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import ViewUserModal from './view';
 
 interface Role {
     id: number;
@@ -58,6 +59,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 export default function UsersIndex() {
     const [users, setUsers] = useState<User[]>([]);
     const [loading, setLoading] = useState(true);
+    const [viewingUser, setViewingUser] = useState<User | null>(null);
 
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [name, setName] = useState('');
@@ -164,6 +166,12 @@ export default function UsersIndex() {
 
                 const actions = [
                     {
+                        label: 'View Details',
+                        icon: Eye,
+                        color: 'text-gray-600 hover:bg-gray-100',
+                        onClick: () => setViewingUser(user),
+                    },
+                    {
                         label: 'Edit',
                         icon: Pencil,
                         color: 'text-blue-600 hover:bg-blue-50',
@@ -217,9 +225,9 @@ export default function UsersIndex() {
                                         onClick={action.onClick}
                                     />
 
-                                    <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition-all duration-200 group-hover:opacity-100">
+                                    <span className="pointer-events-none absolute bottom-full left-0 z-[100] mb-2 translate-x-0 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition-all duration-200 group-hover:opacity-100">
                                         {action.label}
-                                        <span className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-gray-900" />
+                                        <span className="absolute top-full left-4 border-[6px] border-transparent border-t-gray-900" />
                                     </span>
                                 </span>
                             ))
@@ -445,7 +453,7 @@ export default function UsersIndex() {
             if (action === 'reset') {
                 await api.patch(`/users/${user.id}/reset-password`);
 
-                showFeedback('success', `Password reset successfully. Default password: Tfvc@2026`);
+                showFeedback('success', 'Password reset successfully. Default password: Tfvc@2026');
             }
 
             setConfirmModal({
@@ -654,7 +662,7 @@ export default function UsersIndex() {
 
             {assigningUser && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="bg-background w-full max-w-md rounded-xl p-6 shadow-lg">
+                    <div className="bg-background w-full max-w-md rounded-xl p-4 shadow-lg">
                         <div className="mb-5 flex items-center justify-between">
                             <h2 className="text-xl font-semibold">Assign Roles</h2>
 
@@ -669,25 +677,33 @@ export default function UsersIndex() {
 
                         <form onSubmit={handleAssignRoles} className="space-y-4">
                             <div className="space-y-3">
-                                {availableRoles
-                                    .filter((role) => role.name !== 'super_admin')
-                                    .map((role) => (
-                                        <label key={role.id} className="flex items-center gap-3 rounded-md border p-3">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedRoleIds.includes(role.id)}
-                                                onChange={(e) => handleRoleChange(role.id, e.target.checked)}
-                                            />
-                                            <span className="text-sm font-medium">{role.name}</span>
-                                        </label>
-                                    ))}
+                                {availableRoles.filter((role) => role.name !== 'super_admin').length > 0 ? (
+                                    availableRoles
+                                        .filter((role) => role.name !== 'super_admin')
+                                        .map((role) => (
+                                            <label key={role.id} className="flex items-center gap-3 rounded-md border p-3">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedRoleIds.includes(role.id)}
+                                                    onChange={(e) => handleRoleChange(role.id, e.target.checked)}
+                                                />
+                                                <span className="text-sm font-medium">{role.name}</span>
+                                            </label>
+                                        ))
+                                ) : (
+                                    <div className="text-muted-foreground flex items-center justify-center rounded-lg border border-dashed p-8">
+                                        No record found.
+                                    </div>
+                                )}
                             </div>
 
-                            <div className="flex justify-end gap-2 pt-3">
-                                <ButtonComponent text="Cancel" buttonType="danger" disabled={assigning} onClick={closeAssignRolesModal} />
+                            {availableRoles.some((role) => role.name !== 'super_admin') && (
+                                <div className="flex justify-end gap-2 pt-3">
+                                    <ButtonComponent text="Cancel" buttonType="danger" disabled={assigning} onClick={closeAssignRolesModal} />
 
-                                <ButtonComponent text="Save" buttonType="success" loading={assigning} loadingText="Saving..." type="submit" />
-                            </div>
+                                    <ButtonComponent text="Save" buttonType="success" loading={assigning} loadingText="Saving..." type="submit" />
+                                </div>
+                            )}
                         </form>
                     </div>
                 </div>
@@ -703,6 +719,8 @@ export default function UsersIndex() {
                 onConfirm={handleConfirmAction}
                 onCancel={closeConfirmation}
             />
+
+            <ViewUserModal show={!!viewingUser} user={viewingUser} onClose={() => setViewingUser(null)} />
         </AppLayout>
     );
 }
